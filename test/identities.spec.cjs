@@ -5,7 +5,7 @@ const mysql = require('mysql2/promise');
 const request = require('supertest');
 const { createApplication } = require('../dist/application');
 
-process.loadEnvFile(path.join(__dirname, '../.env'));
+
 const databaseName = process.env.DB_TEST_NAME;
 if (!databaseName || !databaseName.endsWith('_test') || databaseName === process.env.DB_NAME) {
   throw new Error('DB_TEST_NAME must be a separate database ending in _test');

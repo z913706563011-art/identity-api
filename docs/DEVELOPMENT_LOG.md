@@ -13,3 +13,12 @@
 - 约定：`POST /identities` 接收 `id1`、`id2`；两者为 1–128 个字符的字符串，拒绝纯空白，保留大小写与空格，不自动裁剪。新旧组合统一返回 HTTP 200 和 `{ userID }`。
 - 当前验证：环境已实测通过；业务接口尚未实现。
 依赖安装记录：npm 首次安装提示 @nestjs/swagger 12.1.2 的 TypeScript peer 范围为 5/6，与全局 TypeScript 7 不一致。项目改用兼容的 TypeScript 6.0.3，并采用 Node16 模块解析；未使用强制忽略依赖冲突。
+编译兼容记录：NestJS 12 的官方包已采用 ESM，与计划中的 CommonJS/Jest 路线不符，首次构建因此未进入业务测试。锁定 NestJS 11 + Swagger 11 + TypeScript 5.9.3，保持成熟的 CommonJS 路线；上述 TypeScript 6 选择被本项替代。
+测试启动记录：Jest 隔离的 process.env 未读取到在测试内部调用 process.loadEnvFile 加载的变量。改为在 Node 启动 Jest 前使用 --env-file-if-exists=.env 加载配置，保留测试库名称和开发库隔离检查。
+
+## 阶段 1：核心接口
+- RED：20 个集成测试均因 POST /identities 返回 404 而失败，构建已成功。
+- 实现 Controller/DTO、Service、参数化 SQL、MySQL 建表脚本和迁移命令。
+- 数据库使用 utf8mb4_0900_bin，保留大小写和尾部空格差异；(id1,id2) 联合唯一。
+- 并发插入冲突后重新读取该组合，不能查询到组合时仍作为错误处理。
+- GREEN：npm test 编译成功，20/20 集成测试通过；开发库 db:migrate 成功。
