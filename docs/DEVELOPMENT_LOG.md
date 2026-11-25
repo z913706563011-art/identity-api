@@ -47,3 +47,12 @@
 - Compose YAML 解析通过；本机没有 Docker Engine，容器构建及启动尚未实测。
 - npm audit --omit=dev 报告生产依赖已知漏洞为 0。工作树拟提交文件和完整 Git 历史未发现本机实际密码；.env、node_modules 和 dist 均未被跟踪。
 - 已清理复现 Unicode 缺陷时写入测试库的确切夹具记录；此后测试均按本次运行前缀清理。
+
+## 2026-11-25 22:23:04 +08:00 · 本轮完成记录
+
+- 从本地 Git 创建全新目录后，npm ci --ignore-scripts、build、db:migrate、完整 39 项测试和格式检查全部通过；克隆目录 Git 工作树干净。
+- 当前业务代码已完成：POST API、校验、MySQL 持久化、联合唯一约束、并发回查、Redis 缓存及降级、Swagger/OpenAPI。
+- 当前本机演示服务在 http://localhost:3000，Swagger 位于 /docs。后台进程 PID 记录于工作区 work/environment-setup/identity-server.pid。
+- 已交付 README、环境示例、建表 SQL、测试、时序图、Dockerfile 和 Compose。
+- 已知未验证项：Docker 容器构建与启动，因本机没有 Docker Engine。
+- 待提交项：尚未配置远程 Git 地址；所有实现与日志先保存在本地功能分支。
