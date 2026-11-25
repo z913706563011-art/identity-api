@@ -1,0 +1,48 @@
+{
+  "name": "identity-api",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Idempotent identity resolution API for the internship code test",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=24.15.0 <25"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "node --env-file=.env dist/main.js",
+    "start:prod": "node dist/main.js",
+    "db:migrate": "node --env-file=.env dist/scripts/migrate.js",
+    "test": "npm run build && jest --runInBand",
+    "test:watch": "jest --watch",
+    "format": "prettier --write src test database README.md docs package.json tsconfig.json",
+    "format:check": "prettier --check src test database README.md docs package.json tsconfig.json"
+  },
+  "dependencies": {
+    "@nestjs/common": "^12.6.1",
+    "@nestjs/core": "^12.6.1",
+    "@nestjs/platform-express": "^12.6.1",
+    "@nestjs/swagger": "^12.0.0",
+    "class-transformer": "^0.5.1",
+    "class-validator": "^0.14.2",
+    "mysql2": "^3.15.3",
+    "redis": "^5.9.0",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.0",
+    "@types/node": "^24.10.0",
+    "jest": "^30.5.2",
+    "prettier": "^3.6.2",
+    "supertest": "^7.1.4",
+    "typescript": "^6.0.3"
+  },
+  "jest": {
+    "testEnvironment": "node",
+    "testMatch": [
+      "<rootDir>/test/**/*.spec.cjs"
+    ],
+    "testTimeout": 15000,
+    "clearMocks": true
+  }
+}
