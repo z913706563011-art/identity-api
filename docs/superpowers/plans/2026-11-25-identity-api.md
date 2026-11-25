@@ -24,4 +24,4 @@
 - Redis 不可用不能阻塞启动或破坏数据库结果。
 - 测试不得修改开发库，真实凭据不得进入 Git。
 
-验证范围：本机 WSL 路线及全新 Git 克隆复验均通过。Dockerfile 与 Compose 已交付并静态检查，因本机没有 Docker Engine，容器构建和启动仍待实测。远程 Git 仓库尚未配置。
+验证范围：本机 WSL 路线及全新 Git 克隆复验均通过。Docker Engine 已在 WSL 2 Ubuntu 安装，生产镜像构建、服务启动及 9 项容器运行验收均已实测通过。远程 Git 仓库尚未配置。

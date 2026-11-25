@@ -56,3 +56,26 @@
 - 已交付 README、环境示例、建表 SQL、测试、时序图、Dockerfile 和 Compose。
 - 已知未验证项：Docker 容器构建与启动，因本机没有 Docker Engine。
 - 待提交项：尚未配置远程 Git 地址；所有实现与日志先保存在本地功能分支。
+
+## 2026-11-25 23:00:23 +08:00 · Docker 实机验证完成
+
+- 根据用户追加要求安装并启动 Ubuntu 软件源中的 Docker Engine 29.1.3、Compose 2.40.3、Buildx 0.30.1，采用 overlayfs 与 cgroup v2。
+- 为 MySQL 容器生成随机 root 密码，仅保存在已忽略的本机 .env 中。
+- docker compose config --quiet 通过，实际生产 Dockerfile 镜像构建成功。
+- docker compose up -d --wait 启动 API、MySQL 8.4 和 Redis；后两项健康检查均通过。API 映射为 http://localhost:3001，Swagger 位于 /docs。
+- 初次验证过程中，同步执行 Docker CLI 后测试客户端复用空闲 HTTP 连接出现 fetch failed。独立 Windows/Ubuntu HTTP 探测均为 200，应用容器未重启。验证脚本改为每次请求新建连接后，全套验收通过，业务代码无需修改。
+
+| 容器验收场景                             | 实际结果                                         |
+| ---------------------------------------- | ------------------------------------------------ |
+| 同一组 ID 请求两次，独立查询容器内 MySQL | 两次 200、同一 UUID、库中一行且编号相同          |
+| 20 个相同新请求同时到达                  | 全部 200、一个 UUID、MySQL 一行                  |
+| 缺少必填参数                             | 400                                              |
+| Redis 记录、TTL 与删除缓存后回查         | 缓存编号等于落库编号、TTL 有效、回查仍返回原编号 |
+| 停止 Redis 容器后请求新组合              | API 200，正确写入 MySQL                          |
+| 恢复 Redis 容器                          | 客户端自动重连，缓存恢复                         |
+| 移除整套容器后保留具名卷重新创建         | 原 UUID 和唯一记录保留                           |
+| 应用镜像运行账号                         | node 用户，UID 1000，Node.js 24.22.3             |
+| OpenAPI JSON                             | 200，包含实际 POST 路由                          |
+
+- 本项更新替代此前“Docker 尚未实测”的状态。9/9 项容器验收全部通过，容器保留运行供本机查看。
+- 远程 Git 仓库仍未配置；本次仅修改说明和验证日志，业务代码保持已通过的版本。

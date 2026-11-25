@@ -120,6 +120,14 @@ WHERE id1 = 'ABC123' AND id2 = 'XYZ456';
 
 ## Docker Compose
 
+本机已在 WSL 2 Ubuntu 中安装 Docker Engine 29.1.3、Compose 2.40.3 和 Buildx 0.30.1。生产镜像构建及 9 项容器运行验证已通过，包括停机恢复、20 并发和保留卷的整栈重建。结果见开发日志最后的 Docker 验证记录。
+
+在 Windows 中使用本机 Docker 时，先从项目目录进入 Ubuntu，并确认当前目录中有 compose.yaml，然后执行本节的 Compose 命令。
+
+```powershell
+wsl -d Ubuntu -u root
+```
+
 需要 Docker Engine 和 Compose 插件。先在 .env 设置 DB_NAME、DB_USER、DB_PASSWORD、REDIS_PASSWORD、MYSQL_ROOT_PASSWORD。
 
 ```powershell
