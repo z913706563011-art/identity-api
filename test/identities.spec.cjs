@@ -179,3 +179,142 @@ test('application restart preserves the original mapping', async () => {
     await restarted.close();
   }
 });
+
+const { createHash } = require('node:crypto');
+const { createClient } = require('redis');
+const { DatabaseService } = require('../dist/database.service');
+let cacheClient;
+let cachedApp;
+const touchedCacheKeys = new Set();
+
+function cacheKey(body) {
+  const hash = createHash('sha256').update(JSON.stringify([body.id1, body.id2])).digest('hex');
+  const key = 'identity:v1:' + databaseName + ':' + hash;
+  touchedCacheKeys.add(key);
+  return key;
+}
+
+beforeAll(async () => {
+  cacheClient = createClient({
+    socket: { host: settings.redis.host, port: settings.redis.port, reconnectStrategy: false },
+    password: settings.redis.password,
+  });
+  cacheClient.on('error', () => {});
+  await cacheClient.connect();
+  cachedApp = await createApplication({ ...settings, redis: { ...settings.redis, enabled: true } });
+});
+afterAll(async () => {
+  if (cachedApp) await cachedApp.close();
+  if (cacheClient?.isOpen) {
+    for (const key of touchedCacheKeys) await cacheClient.del(key);
+    await cacheClient.quit();
+  }
+});
+afterEach(() => jest.restoreAllMocks());
+
+async function warmCache(body) {
+  const key = cacheKey(body);
+  const deadline = Date.now() + 2500;
+  while (Date.now() < deadline) {
+    const response = await post(body, cachedApp);
+    expect(response.status).toBe(200);
+    if ((await cacheClient.get(key)) === response.body.userID) return response;
+    await new Promise((resolve) => setTimeout(resolve, 30));
+  }
+  throw new Error('Expected a persisted UUID in the Redis cache, but its key remained missing');
+}
+
+test('database errors return a sanitized 503 and the next request can recover', async () => {
+  const body = pair('database-error');
+  jest.spyOn(app.get(DatabaseService), 'findByIds').mockRejectedValueOnce(
+    Object.assign(new Error('SELECT private_data; password=INTERNAL_TEST_MARKER'), { code: 'ECONNREFUSED' }),
+  );
+  const response = await post(body);
+  expect(response.status).toBe(503);
+  expect(JSON.stringify(response.body)).not.toMatch(/SELECT|password|INTERNAL_TEST_MARKER|stack/);
+  expect(await records(body)).toHaveLength(0);
+  const recovered = await post(body);
+  expect(recovered.status).toBe(200);
+  expect(await records(body)).toHaveLength(1);
+});
+
+test('a UUID primary-key collision is not mistaken for an existing ID pair', async () => {
+  const first = await post(pair('uuid-first'));
+  expect(first.status).toBe(200);
+  jest.spyOn(require('node:crypto'), 'randomUUID').mockReturnValueOnce(first.body.userID);
+  const secondBody = pair('uuid-second');
+  const response = await post(secondBody);
+  expect(response.status).toBe(503);
+  expect(await records(secondBody)).toHaveLength(0);
+});
+
+test('malformed JSON returns 400', async () => {
+  const response = await request(app.getHttpServer())
+    .post('/identities')
+    .set('Content-Type', 'application/json')
+    .send('{"id1":');
+  expect(response.status).toBe(400);
+  expect(JSON.stringify(response.body)).not.toContain('stack');
+});
+
+test('OpenAPI describes the real POST route and userID response', async () => {
+  const response = await request(app.getHttpServer()).get('/docs-json');
+  expect(response.status).toBe(200);
+  const operation = response.body.paths['/identities'].post;
+  expect(operation.responses['200'].content['application/json'].schema.properties.userID.format).toBe('uuid');
+  expect(operation.responses['400']).toBeDefined();
+  expect(operation.responses['503']).toBeDefined();
+});
+
+test('Redis caches only the exact UUID persisted in the test database namespace', async () => {
+  const body = pair('cache-persisted');
+  const response = await warmCache(body);
+  expect(await cacheClient.get(cacheKey(body))).toBe(response.body.userID);
+  expect(await cacheClient.ttl(cacheKey(body))).toBeGreaterThan(0);
+  expect(await records(body)).toEqual([{ ...body, userID: response.body.userID }]);
+});
+
+test('a warm Redis hit can return the saved identity without a database query', async () => {
+  const body = pair('cache-hit');
+  const first = await warmCache(body);
+  jest.spyOn(cachedApp.get(DatabaseService), 'findByIds').mockRejectedValueOnce(new Error('Database unavailable'));
+  const response = await post(body, cachedApp);
+  expect(response.status).toBe(200);
+  expect(response.body).toEqual(first.body);
+});
+
+test('deleting a cache entry falls back to the same MySQL identity', async () => {
+  const body = pair('cache-evicted');
+  const first = await warmCache(body);
+  await cacheClient.del(cacheKey(body));
+  const response = await post(body, cachedApp);
+  expect(response.status).toBe(200);
+  expect(response.body).toEqual(first.body);
+  expect(await records(body)).toHaveLength(1);
+});
+
+test('malformed cached content is ignored and repaired using MySQL', async () => {
+  const body = pair('cache-corrupt');
+  const first = await warmCache(body);
+  await cacheClient.set(cacheKey(body), 'not-a-uuid');
+  const response = await post(body, cachedApp);
+  expect(response.status).toBe(200);
+  expect(response.body).toEqual(first.body);
+  expect(await cacheClient.get(cacheKey(body))).toBe(first.body.userID);
+});
+
+test('an unreachable Redis server does not block the MySQL-backed API', async () => {
+  const unavailable = await createApplication({
+    ...settings,
+    redis: { ...settings.redis, enabled: true, port: 1 },
+  });
+  try {
+    const body = pair('cache-offline');
+    const response = await post(body, unavailable);
+    expect(response.status).toBe(200);
+    expect(await records(body)).toEqual([{ ...body, userID: response.body.userID }]);
+  } finally {
+    await unavailable.close();
+  }
+});
+

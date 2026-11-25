@@ -6,6 +6,7 @@ import { APP_CONFIG, type AppConfig } from './config';
 import { DatabaseService } from './database.service';
 import { IdentitiesController } from './identities/identities.controller';
 import { IdentitiesService } from './identities/identities.service';
+import { IdentityCache } from './identities/identity-cache';
 
 @Module({})
 class AppModule {
@@ -16,6 +17,7 @@ class AppModule {
       providers: [
         { provide: APP_CONFIG, useValue: config },
         DatabaseService,
+        IdentityCache,
         IdentitiesService,
       ],
     };
