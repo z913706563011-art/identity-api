@@ -35,20 +35,34 @@ export class IdentityCache implements OnModuleInit, OnModuleDestroy {
 
   onModuleInit(): void {
     if (this.config.redis.enabled) {
-      // Redis reconnects in the background and never blocks API startup.
       void this.client.connect().catch(() => undefined);
     }
   }
 
   private key(id1: string, id2: string): string {
-    const digest = createHash('sha256').update(JSON.stringify([id1, id2])).digest('hex');
+    const digest = createHash('sha256')
+      .update(JSON.stringify([id1, id2]))
+      .digest('hex');
     return 'identity:v1:' + this.config.database.name + ':' + digest;
+  }
+
+  private async withDeadline<T>(command: Promise<T>): Promise<T> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => reject(new Error('Redis response deadline exceeded')), 500);
+    });
+    try {
+      // The client timeout covers the queue. This also bounds the wait for a reply.
+      return await Promise.race([command, deadline]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
   }
 
   async get(id1: string, id2: string): Promise<string | undefined> {
     if (!this.config.redis.enabled || !this.client.isReady) return undefined;
     try {
-      const value = await this.client.get(this.key(id1, id2));
+      const value = await this.withDeadline(this.client.get(this.key(id1, id2)));
       return value && uuidV4.test(value) ? value : undefined;
     } catch {
       return undefined;
@@ -58,9 +72,11 @@ export class IdentityCache implements OnModuleInit, OnModuleDestroy {
   async set(id1: string, id2: string, userID: string): Promise<void> {
     if (!this.config.redis.enabled || !this.client.isReady) return;
     try {
-      await this.client.set(this.key(id1, id2), userID, { EX: this.config.redis.ttlSeconds });
+      await this.withDeadline(
+        this.client.set(this.key(id1, id2), userID, { EX: this.config.redis.ttlSeconds }),
+      );
     } catch {
-      // MySQL has already committed the identity. A cache write cannot invalidate it.
+      // MySQL has already committed the identity. Cache failure does not invalidate it.
     }
   }
 

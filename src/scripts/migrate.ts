@@ -13,7 +13,10 @@ async function migrate(): Promise<void> {
     database: database.name,
   });
   try {
-    const sql = await readFile(path.resolve(__dirname, '../../database/001_create_identities.sql'), 'utf8');
+    const sql = await readFile(
+      path.resolve(__dirname, '../../database/001_create_identities.sql'),
+      'utf8',
+    );
     await connection.query(sql);
     console.log('Identity table is ready.');
   } finally {

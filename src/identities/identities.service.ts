@@ -23,7 +23,12 @@ export class IdentitiesService {
         try {
           await this.database.insert(id1, id2, userID);
         } catch (error) {
-          if (typeof error !== 'object' || error === null || !('code' in error) || error.code !== 'ER_DUP_ENTRY') {
+          if (
+            typeof error !== 'object' ||
+            error === null ||
+            !('code' in error) ||
+            error.code !== 'ER_DUP_ENTRY'
+          ) {
             throw error;
           }
           // A competing insert may already have committed this exact pair.
@@ -35,7 +40,10 @@ export class IdentitiesService {
       await this.cache.set(id1, id2, userID);
       return { userID };
     } catch (error) {
-      const code = typeof error === 'object' && error !== null && 'code' in error ? String(error.code) : 'UNKNOWN';
+      const code =
+        typeof error === 'object' && error !== null && 'code' in error
+          ? String(error.code)
+          : 'UNKNOWN';
       this.logger.error('Database request failed: ' + code);
       throw new ServiceUnavailableException('Database is temporarily unavailable');
     }

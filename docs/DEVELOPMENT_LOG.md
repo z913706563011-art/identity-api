@@ -12,11 +12,12 @@
 - Redis 与 MySQL 的开发库、测试库分别使用隔离缓存命名空间。测试只清理本次运行生成的数据。
 - 约定：`POST /identities` 接收 `id1`、`id2`；两者为 1–128 个字符的字符串，拒绝纯空白，保留大小写与空格，不自动裁剪。新旧组合统一返回 HTTP 200 和 `{ userID }`。
 - 当前验证：环境已实测通过；业务接口尚未实现。
-依赖安装记录：npm 首次安装提示 @nestjs/swagger 12.1.2 的 TypeScript peer 范围为 5/6，与全局 TypeScript 7 不一致。项目改用兼容的 TypeScript 6.0.3，并采用 Node16 模块解析；未使用强制忽略依赖冲突。
-编译兼容记录：NestJS 12 的官方包已采用 ESM，与计划中的 CommonJS/Jest 路线不符，首次构建因此未进入业务测试。锁定 NestJS 11 + Swagger 11 + TypeScript 5.9.3，保持成熟的 CommonJS 路线；上述 TypeScript 6 选择被本项替代。
-测试启动记录：Jest 隔离的 process.env 未读取到在测试内部调用 process.loadEnvFile 加载的变量。改为在 Node 启动 Jest 前使用 --env-file-if-exists=.env 加载配置，保留测试库名称和开发库隔离检查。
+  依赖安装记录：npm 首次安装提示 @nestjs/swagger 12.1.2 的 TypeScript peer 范围为 5/6，与全局 TypeScript 7 不一致。项目改用兼容的 TypeScript 6.0.3，并采用 Node16 模块解析；未使用强制忽略依赖冲突。
+  编译兼容记录：NestJS 12 的官方包已采用 ESM，与计划中的 CommonJS/Jest 路线不符，首次构建因此未进入业务测试。锁定 NestJS 11 + Swagger 11 + TypeScript 5.9.3，保持成熟的 CommonJS 路线；上述 TypeScript 6 选择被本项替代。
+  测试启动记录：Jest 隔离的 process.env 未读取到在测试内部调用 process.loadEnvFile 加载的变量。改为在 Node 启动 Jest 前使用 --env-file-if-exists=.env 加载配置，保留测试库名称和开发库隔离检查。
 
 ## 阶段 1：核心接口
+
 - RED：20 个集成测试均因 POST /identities 返回 404 而失败，构建已成功。
 - 实现 Controller/DTO、Service、参数化 SQL、MySQL 建表脚本和迁移命令。
 - 数据库使用 utf8mb4_0900_bin，保留大小写和尾部空格差异；(id1,id2) 联合唯一。
@@ -24,8 +25,25 @@
 - GREEN：npm test 编译成功，20/20 集成测试通过；开发库 db:migrate 成功。
 
 ## 阶段 2：Redis 与错误处理
+
 - RED：29 项测试中 25 项通过，4 项因 Redis 中没有缓存条目而按预期失败。
 - Redis 仅缓存已提交的 UUID，key 使用数据库名和有序 ID 数组的 SHA-256，设置 TTL。
 - Redis 后台重连，启动不等待；命令超时 500ms，离线队列关闭。缓存缺失、损坏或不可用时回查 MySQL。
 - 增加数据库异常后恢复、UUID 主键冲突、损坏 JSON 和 OpenAPI 的验收。
 - GREEN：29/29 项集成测试通过，真实 MySQL 与 Redis、HTTP 响应和数据库内容交叉核验通过。数据库错误注入仅替换底层读方法，其余核心场景使用真实数据库。
+
+## 阶段 3：独立代码审查与回归修复
+
+- 审查发现 Unicode 变体选择符的长度、孤立 UTF-16 代理，以及 Redis 只限制排队而不限制响应阶段的边界。
+- 自查发现端口占用时需要释放启动阶段已打开的资源。
+- RED：新增回归后 39 项中 7 项按预期失败，32 项通过。
+- 分别修复良构 Unicode 标量计数、Redis GET/SET 全等待阶段 500ms deadline、listen 失败关闭连接；三个定向回归组通过。
+- 修正回归测试夹具，保证任一输入字段被替换后另一字段仍含本次运行前缀，以便可靠清理。
+
+## 阶段 4：交付前复验
+
+- 全套 39/39 测试通过，包括审查发现问题的回归测试。
+- 实际 Node 服务已启动于 http://localhost:3000；示例请求两次返回同一 UUID，独立 SQL 核对一行且编号相同；缺参返回 400，OpenAPI JSON 返回 200。
+- Compose YAML 解析通过；本机没有 Docker Engine，容器构建及启动尚未实测。
+- npm audit --omit=dev 报告生产依赖已知漏洞为 0。工作树拟提交文件和完整 Git 历史未发现本机实际密码；.env、node_modules 和 dist 均未被跟踪。
+- 已清理复现 Unicode 缺陷时写入测试库的确切夹具记录；此后测试均按本次运行前缀清理。

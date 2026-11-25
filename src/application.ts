@@ -24,16 +24,21 @@ class AppModule {
   }
 }
 
-export async function createApplication(config: AppConfig, enableLogs = false): Promise<INestApplication> {
+export async function createApplication(
+  config: AppConfig,
+  enableLogs = false,
+): Promise<INestApplication> {
   const app = await NestFactory.create(AppModule.register(config), {
     logger: enableLogs ? ['log', 'warn', 'error'] : false,
     abortOnError: false,
   });
-  app.useGlobalPipes(new ValidationPipe({
-    whitelist: true,
-    forbidNonWhitelisted: true,
-    transform: false,
-  }));
+  app.useGlobalPipes(
+    new ValidationPipe({
+      whitelist: true,
+      forbidNonWhitelisted: true,
+      transform: false,
+    }),
+  );
   const document = SwaggerModule.createDocument(
     app,
     new DocumentBuilder().setTitle('Identity API').setVersion('1.0.0').build(),

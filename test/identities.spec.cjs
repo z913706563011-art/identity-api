@@ -5,7 +5,6 @@ const mysql = require('mysql2/promise');
 const request = require('supertest');
 const { createApplication } = require('../dist/application');
 
-
 const databaseName = process.env.DB_TEST_NAME;
 if (!databaseName || !databaseName.endsWith('_test') || databaseName === process.env.DB_NAME) {
   throw new Error('DB_TEST_NAME must be a separate database ending in _test');
@@ -52,13 +51,18 @@ beforeAll(async () => {
     password: settings.database.password,
     database: databaseName,
   });
-  await database.query(fs.readFileSync(path.join(__dirname, '../database/001_create_identities.sql'), 'utf8'));
+  await database.query(
+    fs.readFileSync(path.join(__dirname, '../database/001_create_identities.sql'), 'utf8'),
+  );
   app = await createApplication(settings);
 });
 afterAll(async () => {
   if (app) await app.close();
   if (database) {
-    await database.execute('DELETE FROM identities WHERE id1 LIKE ? OR id2 LIKE ?', [runId + '%', runId + '%']);
+    await database.execute('DELETE FROM identities WHERE id1 LIKE ? OR id2 LIKE ?', [
+      runId + '%',
+      runId + '%',
+    ]);
     await database.end();
   }
 });
@@ -188,7 +192,9 @@ let cachedApp;
 const touchedCacheKeys = new Set();
 
 function cacheKey(body) {
-  const hash = createHash('sha256').update(JSON.stringify([body.id1, body.id2])).digest('hex');
+  const hash = createHash('sha256')
+    .update(JSON.stringify([body.id1, body.id2]))
+    .digest('hex');
   const key = 'identity:v1:' + databaseName + ':' + hash;
   touchedCacheKeys.add(key);
   return key;
@@ -227,7 +233,9 @@ async function warmCache(body) {
 test('database errors return a sanitized 503 and the next request can recover', async () => {
   const body = pair('database-error');
   jest.spyOn(app.get(DatabaseService), 'findByIds').mockRejectedValueOnce(
-    Object.assign(new Error('SELECT private_data; password=INTERNAL_TEST_MARKER'), { code: 'ECONNREFUSED' }),
+    Object.assign(new Error('SELECT private_data; password=INTERNAL_TEST_MARKER'), {
+      code: 'ECONNREFUSED',
+    }),
   );
   const response = await post(body);
   expect(response.status).toBe(503);
@@ -261,7 +269,9 @@ test('OpenAPI describes the real POST route and userID response', async () => {
   const response = await request(app.getHttpServer()).get('/docs-json');
   expect(response.status).toBe(200);
   const operation = response.body.paths['/identities'].post;
-  expect(operation.responses['200'].content['application/json'].schema.properties.userID.format).toBe('uuid');
+  expect(
+    operation.responses['200'].content['application/json'].schema.properties.userID.format,
+  ).toBe('uuid');
   expect(operation.responses['400']).toBeDefined();
   expect(operation.responses['503']).toBeDefined();
 });
@@ -277,7 +287,9 @@ test('Redis caches only the exact UUID persisted in the test database namespace'
 test('a warm Redis hit can return the saved identity without a database query', async () => {
   const body = pair('cache-hit');
   const first = await warmCache(body);
-  jest.spyOn(cachedApp.get(DatabaseService), 'findByIds').mockRejectedValueOnce(new Error('Database unavailable'));
+  jest
+    .spyOn(cachedApp.get(DatabaseService), 'findByIds')
+    .mockRejectedValueOnce(new Error('Database unavailable'));
   const response = await post(body, cachedApp);
   expect(response.status).toBe(200);
   expect(response.body).toEqual(first.body);
@@ -318,3 +330,147 @@ test('an unreachable Redis server does not block the MySQL-backed API', async ()
   }
 });
 
+test('an occupied HTTP port causes startup to exit instead of leaving database handles alive', async () => {
+  const { spawn } = require('node:child_process');
+  const occupied = require('node:net').createServer();
+  await new Promise((resolve) => occupied.listen(0, '0.0.0.0', resolve));
+  const child = spawn(process.execPath, ['dist/main.js'], {
+    cwd: path.resolve(__dirname, '..'),
+    env: {
+      ...process.env,
+      DB_NAME: databaseName,
+      PORT: String(occupied.address().port),
+      REDIS_ENABLED: 'false',
+    },
+    windowsHide: true,
+    stdio: ['ignore', 'ignore', 'pipe'],
+  });
+  let stderr = '';
+  child.stderr.on('data', (chunk) => {
+    stderr += chunk.toString();
+  });
+  try {
+    const code = await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        child.kill();
+        reject(new Error('Startup kept running after its HTTP port was unavailable'));
+      }, 3500);
+      child.once('error', (error) => {
+        clearTimeout(timer);
+        reject(error);
+      });
+      child.once('close', (exitCode) => {
+        clearTimeout(timer);
+        resolve(exitCode);
+      });
+    });
+    expect(code).toBe(1);
+    expect(stderr).toContain('Unable to start Identity API');
+    expect(stderr).not.toContain(process.env.DB_PASSWORD);
+  } finally {
+    if (child.exitCode === null) child.kill();
+    await new Promise((resolve) => occupied.close(resolve));
+  }
+});
+
+test('configuration rejects missing credentials and invalid ports before startup', () => {
+  const { loadConfig } = require('../dist/config');
+  const base = { DB_NAME: 'example', DB_USER: 'example', DB_PASSWORD: 'test-fixture-value' };
+  expect(() => loadConfig({ ...base, DB_PASSWORD: '' })).toThrow('DB_PASSWORD');
+  expect(() => loadConfig({ ...base, DB_PORT: '3306oops' })).toThrow();
+  expect(() => loadConfig({ ...base, PORT: '65536' })).toThrow();
+  expect(() => loadConfig({ ...base, REDIS_ENABLED: 'yes' })).toThrow();
+  expect(() => loadConfig({ ...base, CACHE_TTL_SECONDS: '0' })).toThrow();
+});
+
+test('configuration supports explicitly disabling Redis and supplies typed defaults', () => {
+  const { loadConfig } = require('../dist/config');
+  const config = loadConfig({
+    DB_NAME: 'example',
+    DB_USER: 'example',
+    DB_PASSWORD: 'test-fixture-value',
+    REDIS_ENABLED: 'false',
+  });
+  expect(config.port).toBe(3000);
+  expect(config.database.port).toBe(3306);
+  expect(config.redis.enabled).toBe(false);
+  expect(config.redis.ttlSeconds).toBe(300);
+});
+
+test.each([
+  ['id1', 'A'.repeat(127) + '\u2764\uFE0F'],
+  ['id2', 'A'.repeat(127) + '\u2764\uFE0F'],
+  ['id1', '\uD800'],
+  ['id2', '\uDC00'],
+])(
+  'invalid Unicode in %s returns 400 instead of database errors or lossy storage',
+  async (field, value) => {
+    const body = {
+      id1: runId + '-unicode-invalid-1',
+      id2: runId + '-unicode-invalid-2',
+      [field]: value,
+    };
+    const [[before]] = await database.query('SELECT COUNT(*) AS count FROM identities');
+    const response = await post(body);
+    expect(response.status).toBe(400);
+    const [[after]] = await database.query('SELECT COUNT(*) AS count FROM identities');
+    expect(after.count).toBe(before.count);
+  },
+);
+
+test('a valid replacement character and exactly 128 Unicode scalar values are preserved', async () => {
+  const bodies = [
+    { id1: 'A'.repeat(126) + '\u2764\uFE0F', id2: runId + '-scalar-limit' },
+    { id1: '\uFFFD', id2: runId + '-replacement' },
+  ];
+  for (const body of bodies) {
+    const response = await post(body);
+    expect(response.status).toBe(200);
+    expect(await records(body)).toEqual([{ ...body, userID: response.body.userID }]);
+  }
+});
+
+async function assertHangingRedisFallback(command, body, expectedUUID) {
+  const { IdentityCache } = require('../dist/identities/identity-cache');
+  const client = cachedApp.get(IdentityCache).client;
+  let release;
+  let invoked = false;
+  jest.spyOn(client, command).mockImplementationOnce(() => {
+    invoked = true;
+    return new Promise((resolve) => {
+      release = resolve;
+    });
+  });
+  const pending = post(body, cachedApp);
+  let timer;
+  try {
+    const response = await Promise.race([
+      pending,
+      new Promise((_resolve, reject) => {
+        timer = setTimeout(
+          () => reject(new Error('Redis ' + command + ' blocked the HTTP response')),
+          1800,
+        );
+      }),
+    ]);
+    expect(invoked).toBe(true);
+    expect(response.status).toBe(200);
+    if (expectedUUID) expect(response.body.userID).toBe(expectedUUID);
+    expect(await records(body)).toEqual([{ ...body, userID: response.body.userID }]);
+  } finally {
+    clearTimeout(timer);
+    if (release) release(command === 'get' ? null : 'OK');
+    await pending;
+  }
+}
+
+test('a Redis GET that never replies has a response-stage deadline and falls back to MySQL', async () => {
+  const body = pair('hanging-get');
+  const first = await warmCache(body);
+  await assertHangingRedisFallback('get', body, first.body.userID);
+});
+
+test('a Redis SET that never replies cannot block an already committed identity', async () => {
+  await warmCache(pair('hanging-set-ready'));
+  await assertHangingRedisFallback('set', pair('hanging-set-new'));
+});

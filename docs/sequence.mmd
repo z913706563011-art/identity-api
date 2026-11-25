@@ -1,0 +1,35 @@
+sequenceDiagram
+    actor Client
+    participant API as NestJS Controller + DTO
+    participant Service as IdentitiesService
+    participant Cache as Redis
+    participant DB as MySQL 8
+    Client->>API: POST /identities {id1, id2}
+    alt Invalid input
+        API-->>Client: 400 validation error
+    else Valid input
+        API->>Service: resolve(id1, id2)
+        Service->>Cache: GET namespaced ordered-pair key
+        alt Valid cached UUID
+            Cache-->>Service: userID
+        else Missing, malformed or unavailable cache
+            Service->>DB: SELECT userID with parameterized IDs
+            alt Pair exists
+                DB-->>Service: existing userID
+            else New pair
+                Service->>Service: Generate UUID v4
+                Service->>DB: INSERT pair and userID
+                alt Insert succeeds
+                    DB-->>Service: committed
+                else Duplicate key
+                    Service->>DB: SELECT the same pair again
+                    DB-->>Service: committed winner or error
+                end
+            end
+            Service->>Cache: SET committed UUID with TTL, best effort
+        end
+        Service-->>API: {userID}
+        API-->>Client: 200 {userID}
+    end
+    Note over Service,DB: Database errors produce a sanitized 503
+    Note over Cache,DB: MySQL permanently stores the mapping

@@ -5,10 +5,17 @@ async function bootstrap(): Promise<void> {
   const config = loadConfig();
   const app = await createApplication(config, true);
   app.enableShutdownHooks();
-  await app.listen(config.port, '0.0.0.0');
+  try {
+    await app.listen(config.port, '0.0.0.0');
+  } catch (error) {
+    await app.close();
+    throw error;
+  }
 }
 
 bootstrap().catch(() => {
-  console.error('Unable to start Identity API. Check environment configuration and MySQL availability.');
+  console.error(
+    'Unable to start Identity API. Check environment configuration and MySQL availability.',
+  );
   process.exitCode = 1;
 });
