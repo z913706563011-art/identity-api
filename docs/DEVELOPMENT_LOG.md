@@ -1,6 +1,6 @@
 # Development Log
 
-Dates and times use Asia/Shanghai (UTC+08:00). Entries record actual actions and observed results. Historical limitations are retained in chronological order; later entries explicitly supersede them.
+Dates and times use Asia/Hong_Kong (UTC+08:00). Entries record actual actions and observed results. Historical limitations are retained in chronological order; later entries explicitly supersede them.
 
 ## 2026-11-25 - Stage 0: requirements and environment
 
@@ -95,3 +95,10 @@ Dates and times use Asia/Shanghai (UTC+08:00). Entries record actual actions and
 - Preserved the existing commit history and the separate Chinese learning copy. Historical commits retain their original document language; the current documentation is English.
 - Application code, tests, schema, deployment configuration, and dependency versions were not changed. The Chinese character in a Unicode test remains intentional test data.
 - Verification results for this documentation-only delivery are recorded in the English package's `VALIDATION.txt`. The earlier 39-test and nine-scenario Docker results are historical evidence, not newly executed tests in this translation step.
+
+## 2026-11-27 - submission identity and location review
+
+- Confirmed the candidate name as Zhang Xinyu and the reporting timezone as Asia/Hong_Kong (UTC+08:00). Existing timestamp values remain unchanged because their UTC offset is the same.
+- Rechecked the assessment: it requires a Git repository, but does not name a hosting platform or require a public repository. GitHub is an available hosting choice, not an explicit assessment requirement.
+- Added the candidate name to the README and handoff template. Earlier Git author metadata and document versions remain historical records; they were not rewritten.
+- Updated the submission guide and archive. The application, tests, database schema, and deployment configuration remain unchanged.

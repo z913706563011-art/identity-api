@@ -1,5 +1,7 @@
 # Identity API
 
+**Author:** Zhang Xinyu
+
 A NestJS API that maps an ordered pair of external IDs to a persistent UUID v4, using TypeScript, MySQL 8, and Redis.
 
 ## Prerequisites
