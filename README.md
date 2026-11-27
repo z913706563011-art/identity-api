@@ -1,29 +1,41 @@
 # Identity API
 
-使用 NestJS、TypeScript、MySQL 8 和 Redis，实现两个有序外部 ID 到固定 UUID v4 的映射。
+A NestJS API that maps an ordered pair of external IDs to a persistent UUID v4, using TypeScript, MySQL 8, and Redis.
 
-## 前置条件与启动
+## Prerequisites
 
-运行核心 API 需要 Node.js 24 LTS、npm 和 MySQL 8。Redis 可通过 REDIS_ENABLED=false 关闭。项目采用 NestJS 11、TypeScript 5.9，依赖版本由 package-lock.json 锁定。完整测试需要连接真实 MySQL 和 Redis。
+- Node.js 24 (>=24.15.0 and <25) and npm.
+- MySQL 8; development and verification used MySQL 8.4.
+- Redis for caching and the complete test suite. The API can run without caching by setting `REDIS_ENABLED=false`.
+- Alternatively, Docker Engine and the Compose plugin for the containerized demonstration.
 
-本机环境已在 Windows 与 WSL 2 配置。Windows 重启后，可运行项目上一级目录的 start-dev-services.cmd。真实连接配置另存于上一级目录的 local-development.env；本项目的 .env 已配置为 Git 忽略。
+The project uses NestJS 11 and TypeScript 5.9.3. Exact dependency versions are recorded in `package-lock.json`. A global Nest CLI or TypeScript installation is not required.
 
-新克隆的项目按以下步骤操作，现有本机项目已配置 .env。
+## Installation and local startup
+
+From the repository root:
 
 ```powershell
 npm ci
 Copy-Item .env.example .env
-# 编辑 .env，填写本机配置
+# Edit .env with your database and Redis connection settings.
+```
+
+On Linux/macOS, use `cp .env.example .env` instead. Prepare the databases and account as described below, then run:
+
+```shell
 npm run build
 npm run db:migrate
 npm start
 ```
 
-API 默认地址为 http://localhost:3000/identities，Swagger 位于 http://localhost:3000/docs，OpenAPI JSON 位于 http://localhost:3000/docs-json。
+The default endpoint is `http://localhost:3000/identities`. Swagger UI is available at `http://localhost:3000/docs`, and OpenAPI JSON at `http://localhost:3000/docs-json`.
 
-## 数据库准备
+`npm start` executes the compiled JavaScript in `dist`; rebuild and restart after editing TypeScript. Repository-external scripts or the author's local configuration files are not required.
 
-本机已有 intern_code_test、intern_code_test_test 两个库及 intern_app 账号。其他电脑可由管理员执行以下示例，替换密码占位值，并根据连接方式确定账号 host。
+## Database setup
+
+As a MySQL administrator, create a development database, a separate test database, and an application account. Replace the password placeholder and choose the account host appropriate for your deployment:
 
 ```sql
 CREATE DATABASE intern_code_test CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin;
@@ -33,119 +45,127 @@ GRANT ALL PRIVILEGES ON intern_code_test.* TO 'intern_app'@'localhost';
 GRANT ALL PRIVILEGES ON intern_code_test_test.* TO 'intern_app'@'localhost';
 ```
 
-npm run db:migrate 在 DB_NAME 指定的库中执行 database/001_create_identities.sql。初次建表脚本可重复执行。完整测试在独立的 DB_TEST_NAME 中执行同一份 SQL。
+`npm run db:migrate` executes `database/001_create_identities.sql` in `DB_NAME`. The initial table creation is repeatable; it does not upgrade an existing table with a different schema. The test suite applies the same SQL in `DB_TEST_NAME`.
 
-| 字段或约束       | 设计                                     |
-| ---------------- | ---------------------------------------- |
-| id1、id2         | VARCHAR(128)，NOT NULL，utf8mb4_0900_bin |
-| userID           | CHAR(36)，UUID v4，主键                  |
-| createdAt        | 自动记录创建时间                         |
-| uq_identity_pair | (id1, id2) 联合唯一约束                  |
+| Column or constraint | Design                                    |
+| -------------------- | ----------------------------------------- |
+| id1, id2             | VARCHAR(128), NOT NULL, utf8mb4_0900_bin  |
+| userID               | CHAR(36), UUID v4, primary key            |
+| createdAt            | Automatically recorded creation timestamp |
+| uq_identity_pair     | Unique constraint on (id1, id2)           |
 
-## 环境变量
+## Environment variables
 
-| 变量                    | 用途                                       |
-| ----------------------- | ------------------------------------------ |
-| PORT                    | HTTP 端口，默认 3000                       |
-| DB_HOST / DB_PORT       | MySQL 地址和端口，默认 127.0.0.1 / 3306    |
-| DB_NAME                 | 运行数据库，必填                           |
-| DB_TEST_NAME            | 独立测试库，与 DB_NAME 不同且以 _test 结尾 |
-| DB_USER / DB_PASSWORD   | 项目账号与密码，必填                       |
-| REDIS_ENABLED           | true 或 false，默认 true                   |
-| REDIS_HOST / REDIS_PORT | 默认 127.0.0.1 / 6379                      |
-| REDIS_PASSWORD          | 按 Redis 配置填写                          |
-| CACHE_TTL_SECONDS       | 默认 300 秒，范围 1–86400                  |
-| MYSQL_ROOT_PASSWORD     | 仅用于 Compose 初始化 MySQL，需另行设置    |
+| Variable                | Purpose                                                           |
+| ----------------------- | ----------------------------------------------------------------- |
+| PORT                    | HTTP port; default 3000                                           |
+| DB_HOST / DB_PORT       | MySQL address and port; defaults 127.0.0.1 / 3306                 |
+| DB_NAME                 | Application database; required                                    |
+| DB_TEST_NAME            | Separate test database; must differ from DB_NAME and end in _test |
+| DB_USER / DB_PASSWORD   | Application database credentials; required                        |
+| REDIS_ENABLED           | true or false; default true                                       |
+| REDIS_HOST / REDIS_PORT | Redis address and port; defaults 127.0.0.1 / 6379                 |
+| REDIS_PASSWORD          | Password matching your Redis server configuration                 |
+| CACHE_TTL_SECONDS       | Cache lifetime; default 300 seconds, range 1-86400                |
+| MYSQL_ROOT_PASSWORD     | Used only to initialize MySQL through Compose; set separately     |
 
-真实凭据放在 .env 或部署环境变量中，.env.example 仅提供空值。环境变量优先于 Node 的 --env-file 内容。
+Store real credentials in the ignored `.env` file or deployment environment variables. Password fields in `.env.example` are intentionally empty. Existing process environment variables take precedence over values loaded by Node's `--env-file` option. Never commit real credentials.
 
-## 接口示例与约定
+## API and input conventions
 
-POST /identities，Content-Type 为 application/json。
+`POST /identities` with `Content-Type: application/json`:
 
 ```json
 { "id1": "ABC123", "id2": "XYZ456" }
 ```
 
-首次创建和后续查询统一返回 HTTP 200。
+Both creation and subsequent lookup return HTTP 200:
 
 ```json
 { "userID": "550e8400-e29b-41d4-a716-446655440000" }
 ```
 
-PowerShell 调用示例。
+PowerShell example:
 
 ```powershell
 Invoke-RestMethod -Method Post -Uri http://localhost:3000/identities -ContentType application/json -Body '{"id1":"ABC123","id2":"XYZ456"}'
 ```
 
-两个 ID 必须各为 1–128 个 Unicode 标量的良构字符串，至少包含一个非空白字符。额外字段会被拒绝。大小写及前后空格保持原样。A、a 和 A 后带空格是不同 ID；(A,B) 和 (B,A) 是不同的有序组合。
+Each ID must be a well-formed string containing 1-128 Unicode scalar values and at least one non-whitespace character. Extra fields are rejected. Case and leading/trailing whitespace are preserved: `A`, `a`, and `A ` are distinct. The pair is ordered, so `(A,B)` and `(B,A)` represent different records. These are explicit design decisions where the assessment leaves behavior open.
 
-| 情况                                                  | HTTP 状态         |
-| ----------------------------------------------------- | ----------------- |
-| 新组合或已有组合                                      | 200               |
-| 缺字段、类型错误、纯空白、超长、额外字段或损坏的 JSON | 400               |
-| 请求期间数据库不可用                                  | 503               |
-| 其他未预期应用错误                                    | NestJS 受控的 500 |
+| Situation                                                                                                                      | HTTP status                    |
+| ------------------------------------------------------------------------------------------------------------------------------ | ------------------------------ |
+| New or existing pair                                                                                                           | 200                            |
+| Missing fields, incorrect types, whitespace-only strings, excessive length, malformed Unicode, extra fields, or malformed JSON | 400                            |
+| Database operation fails during a request                                                                                      | 503                            |
+| Other unexpected application errors                                                                                            | Controlled NestJS 500 response |
 
-错误响应不包含 SQL、密码或内部堆栈。启动时验证 MySQL 连接，失败时明确退出，恢复数据库后可重新启动。
+Error responses do not expose SQL, passwords, or internal stack traces. Startup checks MySQL connectivity and exits cleanly on failure; the application can be restarted after the database recovers.
 
-## 并发与 Redis 设计
+## Concurrency and caching
 
-先查询 MySQL。没有记录时生成 UUID v4 并插入，由联合唯一约束保证同一组合只有一行。插入发生重复键冲突时，再次查询同一组合并返回已经提交的编号。如果该组合仍不存在，不能把冲突视作成功，例如 UUID 主键碰撞会返回受控错误。查询采用自动提交，避免旧事务快照。
+A valid cache hit returns the cached UUID. On a cache miss, the service queries MySQL. If the pair does not exist, it generates a UUID v4 and inserts the record. The database's unique constraint ensures that only one record can exist for an ordered pair.
 
-Redis 仅缓存成功存入 MySQL 的 UUID，key 为 identity:v1:<数据库名>:<SHA-256(JSON.stringify([id1,id2]))>，避免分隔符歧义，隔离开发库与测试库。默认 TTL 为 300 秒。
+If an insert encounters a duplicate key, the service queries the exact pair again and returns the committed winner. If that pair still does not exist, the conflict is treated as an error; a UUID primary-key collision must not be mistaken for a successful lookup. Queries use autocommit rather than a long-lived transaction snapshot.
 
-缓存缺失、格式损坏或 Redis 不可用时回查 MySQL。Redis 在后台重连，使用 500ms 命令超时、有限队列并关闭离线排队。缓存连接和写入失败不改变 MySQL 结果。API 中的映射不可变；管理员手动改动数据库记录时，应清理对应缓存或等待 TTL 到期。
+Redis stores only UUIDs confirmed in MySQL. Keys have the form `identity:v1:<databaseName>:<SHA-256(JSON.stringify([id1,id2]))>`. The serialized array avoids ambiguous field boundaries, and the database namespace separates development and test data. The default TTL is 300 seconds.
 
-## 测试与交叉验证
+Missing or malformed cache entries, Redis failures, and timeouts fall back to MySQL. Redis reconnects in the background without blocking application startup. The client uses a bounded queue, disables offline queuing, and has a 500 ms command timeout. An additional 500 ms application deadline bounds the wait for each GET/SET response; it does not cancel an already-issued command or impose a 500 ms total HTTP deadline. Cache writes cannot invalidate a successful database result.
 
-```powershell
+Mappings are immutable through this API. If an administrator edits database mappings directly, corresponding cache entries must be cleared or allowed to expire. UUID validation checks cached value format, not its authenticity or agreement with MySQL on every hit.
+
+## Tests and independent verification
+
+```shell
 npm test
 npm run format:check
 ```
 
-测试先用项目内 TypeScript 编译，再由 Jest + Supertest 调用实际编译产物。独立查询 MySQL，核对 HTTP 返回的 UUID、记录内容与行数。测试拒绝与开发库同名或没有 _test 后缀的测试库，只清理本次运行生成的数据和缓存 key。
+The complete suite requires a reachable MySQL test database and Redis, even if caching is disabled in the application configuration. The test database must differ from the development database and end in `_test`.
 
-覆盖新建、重复、不同和交换组合、大小写与空格、Unicode 边界、SQL 字符串输入、非法请求、20 并发请求、应用重启、缓存命中与失效、缓存损坏、Redis 连接失败及 OpenAPI。数据库故障与 UUID 碰撞通过狭窄的底层方法替换注入，其余核心场景使用真实服务。
+Tests first compile with the project-local TypeScript compiler. Jest and Supertest then exercise the compiled application. A separate MySQL connection verifies response UUIDs, stored values, and row counts. Cleanup targets only data and cache keys belonging to the current run.
 
-示例请求可独立执行以下查询，确认只有一行且 userID 与两次响应一致。
+The 39 tests cover creation, repeat requests, different and swapped pairs, case and whitespace, Unicode boundaries, SQL-looking input, invalid requests, 20 concurrent requests, application restart, cache hits/eviction/corruption, unavailable or non-responsive Redis, sanitized errors, startup cleanup, configuration, and OpenAPI. Narrow method replacements inject database errors, UUID collisions, and hanging cache commands; core persistence scenarios use real services.
+
+For an independent manual check, send the example request twice and run:
 
 ```sql
 SELECT id1, id2, userID FROM identities
 WHERE id1 = 'ABC123' AND id2 = 'XYZ456';
 ```
 
-实际执行结果持续记录在 docs/DEVELOPMENT_LOG.md。
+There should be exactly one row, with the UUID returned by both requests. This is cross-checking between HTTP and storage, not machine-learning cross-validation. `npm run test:watch` does not rebuild TypeScript automatically.
+
+Actual execution records and verification scope are documented in `docs/DEVELOPMENT_LOG.md`.
 
 ## Docker Compose
 
-本机已在 WSL 2 Ubuntu 中安装 Docker Engine 29.1.3、Compose 2.40.3 和 Buildx 0.30.1。生产镜像构建及 9 项容器运行验证已通过，包括停机恢复、20 并发和保留卷的整栈重建。结果见开发日志最后的 Docker 验证记录。
+With Docker Engine and Compose running, copy `.env.example` to `.env` and set `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `REDIS_PASSWORD`, and `MYSQL_ROOT_PASSWORD`. From the repository root:
 
-在 Windows 中使用本机 Docker 时，先从项目目录进入 Ubuntu，并确认当前目录中有 compose.yaml，然后执行本节的 Compose 命令。
-
-```powershell
-wsl -d Ubuntu -u root
-```
-
-需要 Docker Engine 和 Compose 插件。先在 .env 设置 DB_NAME、DB_USER、DB_PASSWORD、REDIS_PASSWORD、MYSQL_ROOT_PASSWORD。
-
-```powershell
+```shell
 docker compose up --build -d
+docker compose ps
 ```
 
-Compose 包含 API、MySQL 8.4、Redis。API 位于 http://localhost:3001/identities，文档位于 http://localhost:3001/docs。MySQL 和 Redis 通过容器网络供 API 连接，MySQL 数据存于具名卷。MySQL 官方镜像首次启动时创建账号、DB_NAME 并执行挂载的初始建表 SQL。
+Compose starts the API, MySQL 8.4, and Redis. The API is exposed at `http://localhost:3001/identities`, and Swagger at `http://localhost:3001/docs`. MySQL and Redis are accessible through the container network and are not published to host ports. MySQL data uses a named volume.
 
-完整测试仍需按“数据库准备”配置独立的 DB_TEST_NAME。复用已有数据卷时，修改环境变量不会自动重建已有账号或密码。Docker 的实际验证范围见开发日志。
+On first initialization, the MySQL image creates the configured application database and account, then executes the mounted schema SQL. Changing environment variables does not recreate accounts or passwords in an existing volume. `docker compose down` preserves the volume; adding `-v` deletes it and its data.
 
-## 目录与记录
+Compose creates the application database, not the separate test database. To run the full test suite from the host, prepare accessible MySQL/Redis services and a test database as described above; simply starting this Compose stack does not provide host access to its database ports.
 
-- src/identities 保存 Controller、DTO、Service 和 Redis 缓存。
-- src/database.service.ts 负责参数化 SQL。
-- src/config.ts 负责配置校验。
-- database 保存初始建表 SQL。
-- test 保存集成测试。
-- docs/sequence.mmd 展示时序。
-- docs/DEVELOPMENT_LOG.md 记录决策、排错、测试结果和交付状态。
+On the author's Windows machine, Docker Engine runs inside WSL 2 Ubuntu. Docker commands are executed in Ubuntu from the repository directory. Docker Desktop is not required for that configuration.
 
-项目采用本地 Git 提交。远程仓库地址可在确定提交目的地后配置。
+The production image build and nine separate container acceptance scenarios were verified on 2026-11-25, including 20 concurrent requests, Redis outage/recovery, and stack recreation with volume persistence. These nine scenarios are distinct from the 39-test Jest suite.
+
+## Repository structure
+
+- `src/identities/`: controller, request DTO, string validator, business service, and Redis cache.
+- `src/database.service.ts`: connection pool and parameterized SQL.
+- `src/config.ts`: environment configuration validation.
+- `src/application.ts` and `src/main.ts`: application assembly and startup.
+- `src/scripts/migrate.ts` and `database/`: initial schema migration.
+- `test/`: integration and regression tests.
+- `docs/sequence.mmd`: main request sequence diagram in Mermaid format.
+- `docs/DEVELOPMENT_LOG.md`: decisions, troubleshooting, and verification history.
+
+Development history is preserved in Git. English submission documentation is provided at the latest commit; earlier commits retain their original historical document versions.
